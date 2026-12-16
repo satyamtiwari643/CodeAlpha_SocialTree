@@ -16,6 +16,7 @@ const ICONS = {
   link: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>',
   settings: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>',
   plus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>',
+  dots: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>',
   phone: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>'
 };
 
@@ -27,6 +28,7 @@ const CHAT_EMOJIS = [
 ];
 
 const COMMENT_REACTIONS = ['👍', '❤️', '😂', '🔥'];
+const MSG_REACTIONS = ['👍', '❤️', '😂', '😮', '🙏'];
 
 const COUNTRY_PHONE_RULES = {
   '+91': { len: 10, regex: /^[6-9]\d{9}$/, hint: 'Enter 10 digits starting with 6–9 for +91' },
@@ -163,6 +165,11 @@ let pendingVerifyCreds = null;
 
 let pendingPostMedia = null;
 let pendingChatAttachment = null;
+let pendingChatReply = null;
+let pendingForwardMsg = null;
+let openMsgMenuId = null;
+let openCommentMenuKey = null;
+let commentReplyTargets = {};
 let pendingAvatarData = '';
 let pendingCoverData = '';
 let pendingChatCustomAvatar = '';
@@ -1006,26 +1013,49 @@ function buildCommentHtml(post, c) {
   const cLikes = Array.isArray(c.likes) ? c.likes : [];
   const likedByMe = currentUser && cLikes.includes(currentUser.uid);
   const reactions = c.reactions || {};
+  const menuKey = `${post.id}|${c.id}`;
+  const isMenuOpen = openCommentMenuKey === menuKey;
 
-  const reactionChips = COMMENT_REACTIONS.map((em) => {
-    const count = Array.isArray(reactions[em]) ? reactions[em].length : 0;
-    return `<button type="button" class="c-react-chip" data-c-react="${post.id}|${c.id}|${em}">${em}${count ? ' ' + count : ''}</button>`;
-  }).join('');
+  const activeReacts = Object.entries(reactions)
+    .filter(([, arr]) => Array.isArray(arr) && arr.length > 0)
+    .map(([em, arr]) => `<span class="c-pill-badge">${em} ${arr.length}</span>`)
+    .join('');
+
+  const menuReactBtns = COMMENT_REACTIONS.map(
+    (em) => `<button type="button" class="menu-react-btn" data-c-react="${post.id}|${c.id}|${em}">${em}</button>`
+  ).join('');
 
   return `
     <div class="comment-item">
-      <div class="comment-top-line">
-        <strong data-open-profile="${c.authorId}">${escapeHtml(c.authorName)}</strong>
-        <span>${escapeHtml(c.text)}</span>
+      <div class="comment-head-row">
+        <div class="comment-top-line">
+          <strong data-open-profile="${c.authorId}">${escapeHtml(c.authorName)}</strong>
+          ${c.replyToName ? `<span class="c-reply-pill">@${escapeHtml(c.replyToName)}</span>` : ''}
+          <span>${escapeHtml(c.text)}</span>
+        </div>
+        <div class="c-menu-wrap">
+          <button type="button" class="c-dots-btn" data-c-menu="${menuKey}" title="Comment options" aria-label="Comment options">${ICONS.dots}</button>
+          ${
+            isMenuOpen
+              ? `<div class="c-menu-pop">
+                   <div class="menu-react-strip">${menuReactBtns}</div>
+                   <button type="button" class="menu-act-btn" data-c-like="${menuKey}">${likedByMe ? 'Unlike' : 'Like'}</button>
+                   <button type="button" class="menu-act-btn" data-c-reply="${post.id}|${escapeHtml(c.authorName)}">Reply</button>
+                   ${isCommentOwner ? `<button type="button" class="menu-act-btn" data-c-edit="${menuKey}">Edit</button>` : ''}
+                   ${(isCommentOwner || isPostOwner) ? `<button type="button" class="menu-act-btn danger" data-c-delete="${menuKey}">Delete</button>` : ''}
+                 </div>`
+              : ''
+          }
+        </div>
       </div>
-      <div class="comment-actions-row">
-        <button type="button" class="c-act-btn ${likedByMe ? 'liked' : ''}" data-c-like="${post.id}|${c.id}">
-          Like${cLikes.length ? ` (${cLikes.length})` : ''}
-        </button>
-        <span class="c-react-bar">${reactionChips}</span>
-        ${isCommentOwner ? `<button type="button" class="c-act-btn" data-c-edit="${post.id}|${c.id}">Edit</button>` : ''}
-        ${(isCommentOwner || isPostOwner) ? `<button type="button" class="c-act-btn danger" data-c-delete="${post.id}|${c.id}">Delete</button>` : ''}
-      </div>
+      ${
+        cLikes.length || activeReacts
+          ? `<div class="comment-summary-row">
+               ${cLikes.length ? `<span class="c-pill-badge">❤ ${cLikes.length}</span>` : ''}
+               ${activeReacts}
+             </div>`
+          : ''
+      }
     </div>
   `;
 }
@@ -1397,6 +1427,7 @@ document.getElementById('postForm').addEventListener('submit', async (e) => {
 
 // ==================== POST & COMMENT INTERACTIONS (INCLUDING NATIVE SHARE) ====================
 function persistPostComments(post) {
+  openCommentMenuKey = null;
   safeSet('st4_posts', postsList);
   if (isFirebaseReady && db) {
     db.collection('posts').doc(post.id).set({ comments: post.comments }, { merge: true }).catch(() => {});
@@ -1410,6 +1441,37 @@ async function handlePostAreaClick(e) {
   if (openProf) {
     viewingProfileUid = openProf.dataset.openProfile;
     navigateTo('profile', { uid: viewingProfileUid });
+    return;
+  }
+
+  // Comment 3-Dots Submenu Toggle
+  const cMenuBtn = e.target.closest('[data-c-menu]');
+  if (cMenuBtn) {
+    e.stopPropagation();
+    const key = cMenuBtn.dataset.cMenu;
+    openCommentMenuKey = openCommentMenuKey === key ? null : key;
+    if (activePage === 'profile') renderProfile(viewingProfileUid);
+    else renderFeed();
+    return;
+  }
+
+  // Comment Reply
+  const cReplyBtn = e.target.closest('[data-c-reply]');
+  if (cReplyBtn) {
+    if (!currentUser) return navigateTo('auth');
+    const [postId, authorName] = cReplyBtn.dataset.cReply.split('|');
+    openCommentMenuKey = null;
+    commentReplyTargets[postId] = authorName;
+    if (activePage === 'profile') renderProfile(viewingProfileUid);
+    else renderFeed();
+    const form = document.querySelector(`[data-comment-form="${postId}"]`);
+    if (form) {
+      const inp = form.querySelector('input');
+      if (inp) {
+        inp.placeholder = `Replying to ${authorName}...`;
+        inp.focus();
+      }
+    }
     return;
   }
 
@@ -1597,10 +1659,13 @@ async function handleCommentSubmit(e) {
   if (!post) return;
 
   post.comments = post.comments || [];
+  const replyToName = commentReplyTargets[postId] || '';
+  delete commentReplyTargets[postId];
   post.comments.push({
     id: 'c_' + Date.now(),
     authorId: currentUser.uid,
     authorName: currentUser.name,
+    replyToName,
     text,
     likes: [],
     reactions: {}
@@ -2013,10 +2078,12 @@ function renderChatMessages(chatId) {
   const now = Date.now();
   const rawMsgs = localMessages[chatId] || [];
 
-  // Filter out expired disappearing messages
-  const msgs = pref.disappearMs > 0
-    ? rawMsgs.filter((m) => now - (m.ts || now) <= pref.disappearMs)
-    : rawMsgs;
+  // Filter out expired disappearing messages & messages deleted by current user
+  const msgs = rawMsgs.filter((m) => {
+    if (Array.isArray(m.deletedFor) && m.deletedFor.includes(currentUser.uid)) return false;
+    if (pref.disappearMs > 0 && now - (m.ts || now) > pref.disappearMs) return false;
+    return true;
+  });
 
   if (!msgs.length) {
     container.innerHTML = '<p class="muted-text" style="text-align:center;margin-top:28px;">No messages yet. Say hello!</p>';
@@ -2026,6 +2093,10 @@ function renderChatMessages(chatId) {
   container.innerHTML = msgs
     .map((m) => {
       const isMe = m.senderId === currentUser.uid;
+      const isStarred = Array.isArray(m.starredBy) && m.starredBy.includes(currentUser.uid);
+      const isMenuOpen = openMsgMenuId === m.id;
+      const reactions = m.reactions || {};
+
       let attHtml = '';
       if (m.attachment && m.attachment.type === 'image') {
         attHtml = `
@@ -2053,13 +2124,44 @@ function renderChatMessages(chatId) {
         `;
       }
 
+      const replyHtml = m.replyTo
+        ? `<div class="msg-reply-quote"><strong>${escapeHtml(m.replyTo.senderName)}</strong><span>${escapeHtml(m.replyTo.text)}</span></div>`
+        : '';
+
+      const reactPills = Object.entries(reactions)
+        .filter(([, arr]) => Array.isArray(arr) && arr.length > 0)
+        .map(([em, arr]) => `<button type="button" class="msg-react-pill" data-msg-react="${m.id}|${em}">${em} ${arr.length}</button>`)
+        .join('');
+
+      const menuReactBtns = MSG_REACTIONS.map(
+        (em) => `<button type="button" class="menu-react-btn" data-msg-react="${m.id}|${em}">${em}</button>`
+      ).join('');
+
       return `
         <div class="msg-row ${isMe ? 'me' : 'them'}">
-          <div class="msg-bubble">
-            ${attHtml}
-            ${m.text ? `<div>${escapeHtml(m.text)}</div>` : ''}
+          <div class="msg-bubble-wrap">
+            <div class="msg-bubble">
+              ${m.forwarded ? '<div class="msg-forwarded-tag">Forwarded</div>' : ''}
+              ${replyHtml}
+              ${attHtml}
+              ${m.text ? `<div>${escapeHtml(m.text)}</div>` : ''}
+            </div>
+            <button type="button" class="msg-dots-btn" data-msg-menu="${m.id}" title="Message options" aria-label="Message options">${ICONS.dots}</button>
+            ${
+              isMenuOpen
+                ? `<div class="msg-menu-pop">
+                     <div class="menu-react-strip">${menuReactBtns}</div>
+                     <button type="button" class="menu-act-btn" data-msg-reply="${m.id}">Reply</button>
+                     <button type="button" class="menu-act-btn" data-msg-forward="${m.id}">Forward</button>
+                     <button type="button" class="menu-act-btn" data-msg-star="${m.id}">${isStarred ? 'Unstar' : 'Star'}</button>
+                     <button type="button" class="menu-act-btn danger" data-msg-delete="${m.id}">Delete</button>
+                   </div>`
+                : ''
+            }
           </div>
+          ${reactPills ? `<div class="msg-react-row">${reactPills}</div>` : ''}
           <div class="msg-meta">
+            ${isStarred ? '<span class="msg-star-badge" title="Starred">★</span>' : ''}
             <span>${escapeHtml(m.time || '')}</span>
             ${isMe ? renderTickSvg(m.status) : ''}
           </div>
@@ -2324,12 +2426,19 @@ document.getElementById('chatForm').addEventListener('submit', async (e) => {
   const chatId = getChatId(currentUser.uid, activeChatPeerUid);
   const msgId = 'm_' + Date.now();
   const nowMs = Date.now();
+  const replyTo = pendingChatReply ? { ...pendingChatReply } : null;
+  pendingChatReply = null;
+  document.getElementById('chatReplyPreview').classList.add('hidden');
+
   const msgObj = {
     id: msgId,
     senderId: currentUser.uid,
     receiverId: activeChatPeerUid,
     text,
     attachment,
+    replyTo,
+    reactions: {},
+    starredBy: [],
     status: 'processing',
     time: formatClockTime(nowMs),
     ts: nowMs
@@ -2725,3 +2834,279 @@ updateTopbarAuthUI();
 updateNotificationBadge();
 updateInboxUnreadBadge();
 renderFeed();
+// ==================== v9: MESSAGE 3-DOTS ACTIONS (REACT, REPLY, FORWARD, STAR, DELETE) ====================
+document.getElementById('clearChatReplyBtn').addEventListener('click', () => {
+  pendingChatReply = null;
+  document.getElementById('chatReplyPreview').classList.add('hidden');
+});
+
+document.getElementById('chatMessages').addEventListener('click', async (e) => {
+  if (!currentUser || !activeChatPeerUid) return;
+  const chatId = getChatId(currentUser.uid, activeChatPeerUid);
+  const msgs = localMessages[chatId] || [];
+
+  const menuBtn = e.target.closest('[data-msg-menu]');
+  if (menuBtn) {
+    e.stopPropagation();
+    const id = menuBtn.dataset.msgMenu;
+    openMsgMenuId = openMsgMenuId === id ? null : id;
+    renderChatMessages(chatId);
+    return;
+  }
+
+  const reactBtn = e.target.closest('[data-msg-react]');
+  if (reactBtn) {
+    const [msgId, emoji] = reactBtn.dataset.msgReact.split('|');
+    const msg = msgs.find((m) => m.id === msgId);
+    if (!msg) return;
+    msg.reactions = msg.reactions || {};
+    msg.reactions[emoji] = Array.isArray(msg.reactions[emoji]) ? msg.reactions[emoji] : [];
+    if (msg.reactions[emoji].includes(currentUser.uid)) {
+      msg.reactions[emoji] = msg.reactions[emoji].filter((id) => id !== currentUser.uid);
+    } else {
+      msg.reactions[emoji].push(currentUser.uid);
+    }
+    openMsgMenuId = null;
+    safeSet('st4_messages', localMessages);
+    renderChatMessages(chatId);
+    if (isFirebaseReady && db) {
+      db.collection('chats').doc(chatId).collection('messages').doc(msgId).update({ reactions: msg.reactions }).catch(() => {});
+    }
+    return;
+  }
+
+  const replyBtn = e.target.closest('[data-msg-reply]');
+  if (replyBtn) {
+    const msg = msgs.find((m) => m.id === replyBtn.dataset.msgReply);
+    if (!msg) return;
+    const peer = usersList.find((u) => u.uid === activeChatPeerUid);
+    const senderName = msg.senderId === currentUser.uid ? 'You' : getPeerDisplayName(peer);
+    const snippet = msg.text || (msg.attachment ? msg.attachment.name || msg.attachment.type : 'Media');
+    pendingChatReply = { id: msg.id, senderName, text: snippet.slice(0, 70) };
+    document.getElementById('replyPreviewAuthor').textContent = `Replying to ${senderName}`;
+    document.getElementById('replyPreviewText').textContent = pendingChatReply.text;
+    document.getElementById('chatReplyPreview').classList.remove('hidden');
+    openMsgMenuId = null;
+    renderChatMessages(chatId);
+    document.getElementById('chatInput').focus();
+    return;
+  }
+
+  const starBtn = e.target.closest('[data-msg-star]');
+  if (starBtn) {
+    const msgId = starBtn.dataset.msgStar;
+    const msg = msgs.find((m) => m.id === msgId);
+    if (!msg) return;
+    msg.starredBy = Array.isArray(msg.starredBy) ? msg.starredBy : [];
+    const already = msg.starredBy.includes(currentUser.uid);
+    if (already) {
+      msg.starredBy = msg.starredBy.filter((id) => id !== currentUser.uid);
+      showToast('Message unstarred');
+    } else {
+      msg.starredBy.push(currentUser.uid);
+      showToast('Message starred');
+    }
+    openMsgMenuId = null;
+    safeSet('st4_messages', localMessages);
+    renderChatMessages(chatId);
+    if (isFirebaseReady && db) {
+      db.collection('chats').doc(chatId).collection('messages').doc(msgId).update({ starredBy: msg.starredBy }).catch(() => {});
+    }
+    return;
+  }
+
+  const fwdBtn = e.target.closest('[data-msg-forward]');
+  if (fwdBtn) {
+    const msg = msgs.find((m) => m.id === fwdBtn.dataset.msgForward);
+    if (!msg) return;
+    pendingForwardMsg = msg;
+    openMsgMenuId = null;
+    renderChatMessages(chatId);
+    openForwardModal();
+    return;
+  }
+
+  const delBtn = e.target.closest('[data-msg-delete]');
+  if (delBtn) {
+    const msgId = delBtn.dataset.msgDelete;
+    const msg = msgs.find((m) => m.id === msgId);
+    if (!msg) return;
+    if (!window.confirm('Delete this message?')) return;
+    openMsgMenuId = null;
+
+    if (msg.senderId === currentUser.uid) {
+      localMessages[chatId] = msgs.filter((m) => m.id !== msgId);
+      if (isFirebaseReady && db) {
+        db.collection('chats').doc(chatId).collection('messages').doc(msgId).delete().catch(() => {});
+      }
+    } else {
+      msg.deletedFor = Array.isArray(msg.deletedFor) ? msg.deletedFor : [];
+      if (!msg.deletedFor.includes(currentUser.uid)) msg.deletedFor.push(currentUser.uid);
+      if (isFirebaseReady && db) {
+        db.collection('chats').doc(chatId).collection('messages').doc(msgId).update({ deletedFor: msg.deletedFor }).catch(() => {});
+      }
+    }
+    safeSet('st4_messages', localMessages);
+    renderChatMessages(chatId);
+    renderInboxList();
+    showToast('Message deleted');
+  }
+});
+
+// Forward Modal Logic
+function openForwardModal() {
+  const listEl = document.getElementById('forwardUserList');
+  const peers = usersList.filter((u) => currentUser && u.uid !== currentUser.uid);
+  if (!peers.length) {
+    listEl.innerHTML = '<p class="muted-text">No other users available to forward.</p>';
+  } else {
+    listEl.innerHTML = peers
+      .map(
+        (u) => `
+        <div class="person-row">
+          <div class="person-row-left">
+            <span class="avatar sm">${renderAvatarContent(u)}</span>
+            <div>
+              <strong>${escapeHtml(getPeerDisplayName(u))}</strong>
+              <small>@${escapeHtml(u.handle)}</small>
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary btn-xs" data-fwd-to="${u.uid}">Send</button>
+        </div>
+      `
+      )
+      .join('');
+  }
+  document.getElementById('forwardModal').classList.remove('hidden');
+}
+
+document.getElementById('closeForwardModalBtn').addEventListener('click', () => {
+  pendingForwardMsg = null;
+  document.getElementById('forwardModal').classList.add('hidden');
+});
+
+document.getElementById('forwardUserList').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-fwd-to]');
+  if (!btn || !pendingForwardMsg || !currentUser) return;
+  const targetUid = btn.dataset.fwdTo;
+  const targetPeer = usersList.find((u) => u.uid === targetUid);
+  const targetChatId = getChatId(currentUser.uid, targetUid);
+  const nowMs = Date.now();
+  const newMsgId = 'm_' + nowMs;
+  const initialStatus = isUserOnline(targetPeer) ? 'delivered' : 'sent';
+
+  const fwdObj = {
+    id: newMsgId,
+    senderId: currentUser.uid,
+    receiverId: targetUid,
+    text: pendingForwardMsg.text || '',
+    attachment: pendingForwardMsg.attachment || null,
+    forwarded: true,
+    reactions: {},
+    starredBy: [],
+    status: initialStatus,
+    time: formatClockTime(nowMs),
+    ts: nowMs
+  };
+
+  localMessages[targetChatId] = localMessages[targetChatId] || [];
+  localMessages[targetChatId].push(fwdObj);
+  safeSet('st4_messages', localMessages);
+
+  if (isFirebaseReady && db) {
+    try {
+      await db.collection('chats').doc(targetChatId).collection('messages').doc(newMsgId).set(fwdObj);
+      await db.collection('chats').doc(targetChatId).set(
+        {
+          participants: [currentUser.uid, targetUid],
+          lastSenderId: currentUser.uid,
+          lastMessageTs: nowMs
+        },
+        { merge: true }
+      );
+    } catch (err) {}
+  }
+
+  pendingForwardMsg = null;
+  document.getElementById('forwardModal').classList.add('hidden');
+  playMessageSound('send');
+  showToast(`Forwarded to ${targetPeer ? targetPeer.name : 'user'}`);
+});
+
+// Close open 3-dots menus when clicking outside
+document.addEventListener('click', (e) => {
+  if (openMsgMenuId && !e.target.closest('.msg-menu-pop') && !e.target.closest('.msg-dots-btn')) {
+    openMsgMenuId = null;
+    if (activePage === 'inbox' && activeChatPeerUid && currentUser) {
+      renderChatMessages(getChatId(currentUser.uid, activeChatPeerUid));
+    }
+  }
+  if (openCommentMenuKey && !e.target.closest('.c-menu-pop') && !e.target.closest('.c-dots-btn')) {
+    openCommentMenuKey = null;
+    if (activePage === 'profile') renderProfile(viewingProfileUid);
+    else if (activePage === 'feed') renderFeed();
+  }
+});
+
+// ==================== v9: DELETE OWN PROFILE PERMANENTLY ====================
+document.getElementById('deleteAccountBtn').addEventListener('click', async () => {
+  if (!currentUser) return;
+  const confirmed = window.confirm('Are you sure you want to permanently delete your Social Tree profile and all your posts? This cannot be undone.');
+  if (!confirmed) return;
+
+  const myUid = currentUser.uid;
+  const myEmail = currentUser.email;
+
+  try {
+    if (isFirebaseReady && auth && auth.currentUser && db) {
+      // 1. Delete user's posts
+      const myPostsSnap = await db.collection('posts').where('authorId', '==', myUid).get();
+      const batch = db.batch();
+      myPostsSnap.forEach((doc) => batch.delete(doc.ref));
+      // 2. Delete user's profile doc
+      batch.delete(db.collection('users').doc(myUid));
+      await batch.commit();
+
+      // 3. Delete Firebase Auth account (prompt password if recent login required)
+      try {
+        await auth.currentUser.delete();
+      } catch (authErr) {
+        if (authErr && authErr.code === 'auth/requires-recent-login') {
+          const pass = window.prompt('For security, enter your current password to confirm account deletion:');
+          if (!pass) {
+            showToast('Account deletion cancelled');
+            return;
+          }
+          const cred = firebase.auth.EmailAuthProvider.credential(myEmail, pass);
+          await auth.currentUser.reauthenticateWithCredential(cred);
+          await auth.currentUser.delete();
+        } else {
+          throw authErr;
+        }
+      }
+    }
+
+    stopPresenceHeartbeat();
+    detachActiveChatListeners();
+    if (unsubscribeGlobalChats) unsubscribeGlobalChats();
+    if (unsubscribeNotifications) unsubscribeNotifications();
+
+    postsList = postsList.filter((p) => p.authorId !== myUid);
+    usersList = usersList.filter((u) => u.uid !== myUid);
+    currentUser = null;
+    activeChatPeerUid = null;
+    notificationsList = [];
+    unreadByPeer = {};
+
+    safeSet('st4_posts', postsList);
+    safeSet('st4_users', usersList);
+    localStorage.removeItem('st4_current_user');
+    updateTopbarAuthUI();
+    updateNotificationBadge();
+    updateInboxUnreadBadge();
+    showToast('Your profile has been permanently deleted');
+    navigateTo('auth');
+  } catch (err) {
+    showToast(err.message || 'Could not delete account');
+  }
+});

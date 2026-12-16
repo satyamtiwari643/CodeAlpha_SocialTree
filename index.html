@@ -318,6 +318,14 @@
 
               <div class="chat-messages" id="chatMessages"></div>
 
+              <div class="chat-reply-preview hidden" id="chatReplyPreview">
+                <div class="reply-preview-body">
+                  <strong id="replyPreviewAuthor">Replying to</strong>
+                  <small id="replyPreviewText" class="muted-text"></small>
+                </div>
+                <button type="button" class="btn btn-outline btn-xs" id="clearChatReplyBtn">&times;</button>
+              </div>
+
               <div class="chat-attachment-preview hidden" id="chatAttachmentPreview">
                 <div class="att-preview-info" id="attPreviewInfo"></div>
                 <button type="button" class="btn btn-danger btn-xs" id="clearChatAttachmentBtn">Remove</button>
@@ -611,7 +619,8 @@
 
             <div class="card">
               <h3 style="margin-bottom:10px;">Account</h3>
-              <button type="button" class="btn btn-danger full-btn" id="settingsLogoutBtn">Sign Out</button>
+              <button type="button" class="btn btn-outline full-btn" id="settingsLogoutBtn">Sign Out</button>
+              <button type="button" class="btn btn-danger full-btn" id="deleteAccountBtn" style="margin-top:10px;">Delete Profile Permanently</button>
             </div>
           </div>
         </div>
@@ -653,6 +662,17 @@
       </button>
     </div>
   </nav>
+
+  <!-- FORWARD MESSAGE PICKER -->
+  <div class="forward-modal-backdrop hidden" id="forwardModal">
+    <div class="card forward-modal-card">
+      <div class="page-head-row" style="margin-bottom:10px;">
+        <h3>Forward Message</h3>
+        <button type="button" class="btn btn-outline btn-xs" id="closeForwardModalBtn">Close</button>
+      </div>
+      <div class="members-list forward-user-list" id="forwardUserList"></div>
+    </div>
+  </div>
 
   <div class="toast hidden" id="toast"></div>
 
